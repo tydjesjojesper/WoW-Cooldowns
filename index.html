@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cooldown-koll</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@500;700&family=Alegreya+Sans:wght@400;500;700&display=swap">
+<style>
+:root{
+  --bg:#eceaf5; --panel:#f8f7fc; --line:#c9c4e0; --text:#1d1a33; --muted:#5b5780;
+  --moon:#6a45e0; --moon-soft:#e3dcfb; --arc:#0a7fa8; --arc-soft:#d3eef7; --ready:#1d8a52;
+  color-scheme: light;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#12102a; --panel:#1b1840; --line:#35306b; --text:#e6e9f7; --muted:#9a98c4;
+    --moon:#a48bff; --moon-soft:#2c2563; --arc:#52c4ea; --arc-soft:#17344d; --ready:#5fd391;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#12102a; --panel:#1b1840; --line:#35306b; --text:#e6e9f7; --muted:#9a98c4;
+  --moon:#a48bff; --moon-soft:#2c2563; --arc:#52c4ea; --arc-soft:#17344d; --ready:#5fd391;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Alegreya Sans",system-ui,sans-serif;font-size:18px;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:28px 18px 56px}
+h1{font-family:Alegreya,Georgia,serif;font-size:2.2rem;margin:0 0 4px;letter-spacing:.01em}
+.sub{color:var(--muted);margin:0 0 26px}
+.char{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 8px;margin-bottom:20px}
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:6px}
+.head h2{font-family:Alegreya,Georgia,serif;font-size:1.5rem;margin:0}
+.rm{background:none;border:0;color:var(--muted);font:inherit;font-size:.9rem;cursor:pointer;padding:6px 0}
+.rm.sure{color:#c43b3b;font-weight:700}
+.cd{display:grid;grid-template-columns:6px 1fr auto;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.bar{align-self:stretch;border-radius:3px}
+.moon .bar{background:var(--moon)} .arc .bar{background:var(--arc)}
+.name{font-weight:700}
+.len{color:var(--muted);font-size:.95rem}
+.time{font-family:Alegreya,Georgia,serif;font-size:1.55rem;font-variant-numeric:tabular-nums;margin-top:2px}
+.when{color:var(--muted);font-size:.95rem}
+.ready .time{color:var(--ready)}
+button.act{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;min-width:132px;color:#fff}
+.moon button.act{background:var(--moon)} .arc button.act{background:var(--arc)}
+:root:not([data-theme="light"]) .moon button.act, :root:not([data-theme="light"]) .arc button.act{color:#12102a}
+button.act.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--moon);outline-offset:2px}
+.add{display:flex;gap:10px;margin-top:6px}
+.add input{flex:1;font:inherit;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);min-width:0}
+.add button{font:inherit;font-weight:700;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:11px 16px;cursor:pointer}
+.note{color:var(--muted);font-size:.9rem;margin-top:22px}
+@media (max-width:480px){
+  .cd{grid-template-columns:6px 1fr}
+  button.act{grid-column:2;width:100%}
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Cooldown-koll</h1>
+  <p class="sub">Starta timern när du har skapat något, så ser du här när det går att göra igen.</p>
+  <div id="list"></div>
+  <form class="add" onsubmit="return false">
+    <input id="newName" type="text" placeholder="Namn på ny gubbe" maxlength="30" aria-label="Namn på ny gubbe">
+    <button type="button" id="addBtn">Lägg till gubbe</button>
+  </form>
+  <p class="note">Tiderna sparas i den här webbläsaren på den här enheten.</p>
+</main>
+<script>
+var KEY = 'wow-cooldowns-v1';
+var CDS = [
+  {id:'moon', cls:'moon', name:'Mooncloth', days:4},
+  {id:'arc',  cls:'arc',  name:'Transmute Arcanite Bar', days:2}
+];
+var state = load();
+var armed = null;
+
+function load(){
+  try{
+    var raw = localStorage.getItem(KEY);
+    if(raw){ var s = JSON.parse(raw); if(s && s.chars) return s; }
+  }catch(e){}
+  return {chars:[
+    {id:'c1', name:'Windfury Xpress', t:{}},
+    {id:'c2', name:'Svamp Infektion', t:{}}
+  ]};
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+
+function fmt(ms){
+  var s = Math.max(0, Math.floor(ms/1000));
+  var d = Math.floor(s/86400); s -= d*86400;
+  var h = Math.floor(s/3600); s -= h*3600;
+  var m = Math.floor(s/60); s -= m*60;
+  var p = function(n){ return String(n).padStart(2,'0'); };
+  return (d>0 ? d+' d ' : '') + p(h)+':'+p(m)+':'+p(s);
+}
+function whenStr(ts){
+  return new Date(ts).toLocaleString('sv-SE',{weekday:'long',hour:'2-digit',minute:'2-digit'});
+}
+function esc(s){ return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+function render(){
+  var html = '';
+  state.chars.forEach(function(c){
+    html += '<section class="char"><div class="head"><h2>'+esc(c.name)+'</h2>'+
+      '<button class="rm'+(armed===c.id?' sure':'')+'" data-rm="'+c.id+'">'+(armed===c.id?'Klicka igen för att ta bort':'Ta bort')+'</button></div>';
+    CDS.forEach(function(cd){
+      html += '<div class="cd '+cd.cls+'" data-c="'+c.id+'" data-k="'+cd.id+'"><div class="bar"></div>'+
+        '<div><div class="name">'+cd.name+' <span class="len">· '+cd.days+' dagar</span></div>'+
+        '<div class="time"></div><div class="when"></div></div>'+
+        '<button class="act"></button></div>';
+    });
+    html += '</section>';
+  });
+  document.getElementById('list').innerHTML = html;
+  tick();
+}
+
+function tick(){
+  var now = Date.now();
+  document.querySelectorAll('.cd').forEach(function(el){
+    var c = state.chars.find(function(x){return x.id===el.dataset.c;});
+    if(!c) return;
+    var end = c.t[el.dataset.k];
+    var time = el.querySelector('.time'), when = el.querySelector('.when'), btn = el.querySelector('.act');
+    if(!end){
+      time.textContent = 'Ingen timer igång'; when.textContent = '';
+      btn.textContent = 'Starta timer'; btn.className = 'act'; el.classList.remove('ready');
+    }else if(end <= now){
+      time.textContent = 'Klar – skapa nu!'; when.textContent = 'Blev klar '+whenStr(end);
+      btn.textContent = 'Skapat – starta om'; btn.className = 'act'; el.classList.add('ready');
+    }else{
+      time.textContent = fmt(end-now); when.textContent = 'Klar '+whenStr(end);
+      btn.textContent = 'Avbryt'; btn.className = 'act ghost'; el.classList.remove('ready');
+    }
+  });
+}
+
+document.getElementById('list').addEventListener('click', function(e){
+  var rm = e.target.closest('[data-rm]');
+  if(rm){
+    var id = rm.dataset.rm;
+    if(armed===id){ state.chars = state.chars.filter(function(c){return c.id!==id;}); armed=null; save(); }
+    else armed = id;
+    render(); return;
+  }
+  var btn = e.target.closest('.act');
+  if(!btn) return;
+  var el = btn.closest('.cd');
+  var c = state.chars.find(function(x){return x.id===el.dataset.c;});
+  var cd = CDS.find(function(x){return x.id===el.dataset.k;});
+  var end = c.t[cd.id];
+  if(end && end > Date.now()) delete c.t[cd.id];
+  else c.t[cd.id] = Date.now() + cd.days*86400000;
+  armed = null; save(); tick();
+});
+
+function addChar(){
+  var inp = document.getElementById('newName');
+  var n = inp.value.trim();
+  if(!n){ inp.focus(); return; }
+  state.chars.push({id:'c'+Date.now(), name:n, t:{}});
+  inp.value=''; save(); render();
+}
+document.getElementById('addBtn').addEventListener('click', addChar);
+document.getElementById('newName').addEventListener('keydown', function(e){ if(e.key==='Enter') addChar(); });
+
+render();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>
